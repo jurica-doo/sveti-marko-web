@@ -263,6 +263,12 @@ export function ParishMap({ dict }: { dict: Dictionary }) {
       ? { duration: 0 }
       : { pathLength: { duration, delay, ease: EASE_PARISH_IN_OUT }, opacity: { duration: 0.2, delay } };
 
+  /** A street that is not in focus steps back, so the one in focus reads clearly. */
+  const fade = (focused: string | null, name: string) => ({
+    opacity: focused !== null && focused !== name ? 0.28 : 1,
+    transition: `opacity ${DURATION.hover}s`,
+  });
+
   const { k } = view;
   // Lines grow a little with zoom (so it feels like zooming) but far less than
   // the map does; and never fall below a readable width on a narrow screen.
@@ -398,32 +404,43 @@ export function ParishMap({ dict }: { dict: Dictionary }) {
                       />
                     ) : null}
 
-                    {/* The parish streets */}
+                    {/* The parish streets.
+                      *
+                      * Three passes over the whole set — every halo, then
+                      * every line, then the hit areas — rather than halo and
+                      * line per street. Painted street by street, the pale
+                      * halo of whichever street was drawn later cut a notch
+                      * out of the line drawn before it, at every junction and
+                      * every crossing. Laying all the halos down first means
+                      * no street can erase another.
+                      */}
                     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-                      {streets.map((street, i) => {
-                        const lit = focus === street.name;
-                        const dim = focus !== null && !lit;
-                        return (
-                          <g
-                            key={street.name}
-                            data-street={street.name}
-                            className="cursor-pointer transition-opacity"
-                            style={{ opacity: dim ? 0.28 : 1, transitionDuration: `${DURATION.hover}s` }}
-                            onPointerEnter={(e) => e.pointerType === "mouse" && setActive(street.name)}
-                            onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
-                          >
+                      <g pointerEvents="none">
+                        {streets.map((street, i) => (
+                          <g key={street.name} style={fade(focus, street.name)}>
                             {street.geometry?.d.map((d, j) => (
-                              <g key={j}>
-                                {/* Halo, so the street reads over the hatching */}
+                              <motion.path
+                                key={j}
+                                d={d}
+                                stroke="var(--color-stone-50)"
+                                strokeWidth={line(focus === street.name ? 13 : 9)}
+                                initial={{ pathLength: reduced ? 1 : 0, opacity: reduced ? 1 : 0 }}
+                                animate={shown ? { pathLength: 1, opacity: 1 } : undefined}
+                                transition={draw(0.6 + i * 0.12, 0.9)}
+                              />
+                            ))}
+                          </g>
+                        ))}
+                      </g>
+
+                      <g pointerEvents="none">
+                        {streets.map((street, i) => {
+                          const lit = focus === street.name;
+                          return (
+                            <g key={street.name} style={fade(focus, street.name)}>
+                              {street.geometry?.d.map((d, j) => (
                                 <motion.path
-                                  d={d}
-                                  stroke="var(--color-stone-50)"
-                                  strokeWidth={line(lit ? 13 : 9)}
-                                  initial={{ pathLength: reduced ? 1 : 0, opacity: reduced ? 1 : 0 }}
-                                  animate={shown ? { pathLength: 1, opacity: 1 } : undefined}
-                                  transition={draw(0.6 + i * 0.12, 0.9)}
-                                />
-                                <motion.path
+                                  key={j}
                                   d={d}
                                   stroke={lit ? "var(--color-brass-500)" : "var(--color-sea-800)"}
                                   strokeWidth={line(lit ? 7 : 4.5)}
@@ -432,13 +449,34 @@ export function ParishMap({ dict }: { dict: Dictionary }) {
                                   animate={shown ? { pathLength: 1, opacity: 1 } : undefined}
                                   transition={draw(0.6 + i * 0.12, 0.9)}
                                 />
-                                {/* Wide invisible hit area: a finger needs more than a line. */}
-                                <path d={d} stroke="transparent" strokeWidth={(26 * unit) / k} pointerEvents="stroke" />
-                              </g>
+                              ))}
+                            </g>
+                          );
+                        })}
+                      </g>
+
+                      {/* Wide invisible hit areas: a finger needs more than a line. */}
+                      <g>
+                        {streets.map((street) => (
+                          <g
+                            key={street.name}
+                            data-street={street.name}
+                            className="cursor-pointer"
+                            onPointerEnter={(e) => e.pointerType === "mouse" && setActive(street.name)}
+                            onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
+                          >
+                            {street.geometry?.d.map((d, j) => (
+                              <path
+                                key={j}
+                                d={d}
+                                stroke="transparent"
+                                strokeWidth={(26 * unit) / k}
+                                pointerEvents="stroke"
+                              />
                             ))}
                           </g>
-                        );
-                      })}
+                        ))}
+                      </g>
                     </g>
                   </g>
                 </g>

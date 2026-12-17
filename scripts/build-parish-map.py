@@ -91,6 +91,77 @@ def runs(geometry, box):
     return [r for r in out if len(r) >= 2]
 
 
+STITCH_TOL = 0.1               # viewBox units — the precision `path` writes out
+SNAP = 8.0                     # bridge a gap this small; a wider one is real
+MAX_TURN = math.radians(135)   # sharper than this is a different street, not a bend
+
+
+def _bearing(a, b):
+    return math.atan2(b[1] - a[1], b[0] - a[0])
+
+
+def _turn(prev, tail, nxt):
+    """How sharply the line bends if it carries on from `tail` into `nxt`."""
+    d = _bearing(tail, nxt) - _bearing(prev, tail)
+    return abs((d + math.pi) % (2 * math.pi) - math.pi)
+
+
+def stitch(parts):
+    """
+    Join parts into the longest continuous lines the geometry allows.
+
+    OSM splits one street into a way per block, per surface change, per change
+    of anything at all, and the ends of those ways often do not quite meet —
+    they are a few tenths of a metre apart where a junction node sits between
+    them. Drawn as separate paths they read as a dashed street: each stroke
+    carries a pale halo, and a gap narrower than the stroke itself still shows
+    as a notch. So parts whose ends are within `SNAP` are treated as one line
+    and the gap is bridged; anything further apart is a real break (a stretch
+    outside the parish, say) and is left alone.
+
+    Where several ends meet, the chain carries on into whichever branch bends
+    least, so the through street stays whole and the side street becomes its
+    own path. A fork still yields two lines — but two clean ones, each
+    unbroken along its length.
+    """
+    parts = [list(p) for p in parts if len(p) >= 2]
+    used = [False] * len(parts)
+    out = []
+    for start in range(len(parts)):
+        if used[start]:
+            continue
+        used[start] = True
+        chain = list(parts[start])
+        for _ in range(2):              # grow one end, flip, grow the other
+            while True:
+                prev, tail = chain[-2], chain[-1]
+                best = None
+                for i, part in enumerate(parts):
+                    if used[i]:
+                        continue
+                    for cand in (part, part[::-1]):
+                        gap = math.dist(tail, cand[0])
+                        if gap > SNAP:
+                            continue
+                        # Across a bridged gap the bend is the turn into the
+                        # gap itself; where the ends already touch, that
+                        # vector is noise, so read the part's own direction.
+                        ref = cand[0] if gap > 1.0 else cand[1]
+                        t = _turn(prev, tail, ref)
+                        if t > MAX_TURN:
+                            continue
+                        if best is None or (t, gap) < best[0]:
+                            best = ((t, gap), i, cand, gap)
+                if best is None:
+                    break
+                _, i, cand, gap = best
+                used[i] = True
+                chain.extend(cand if gap >= STITCH_TOL else cand[1:])
+            chain.reverse()
+        out.append(chain)
+    return out
+
+
 def rdp(points, eps):
     if len(points) < 3:
         return points
@@ -159,13 +230,18 @@ def main(streets_file, ctx_file):
     streets = json.load(open(streets_file, encoding="utf-8"))["elements"]
     ctx = json.load(open(ctx_file, encoding="utf-8"))["elements"]
 
-    parish = {}
+    # Collect every stretch first, chain them, and only then simplify: stitching
+    # before `rdp` keeps the joins exact and lets the simplifier smooth across
+    # them, instead of preserving a vertex at every former way boundary.
+    raw = {}
     for way in streets:
         name = way["tags"].get("name")
         if name not in WINDOWS:
             continue
         for r in runs(way["geometry"], WINDOWS[name]):
-            parish.setdefault(name, []).append(rdp(r, 0.6))
+            raw.setdefault(name, []).append(r)
+
+    parish = {name: [rdp(c, 0.6) for c in stitch(rs)] for name, rs in raw.items()}
 
     roads = {"major": [], "mid": [], "minor": []}
     rail = []
