@@ -1,5 +1,5 @@
 /**
- * The one origin every public URL the site emits is built from — canonicals,
+ * The one origin every public URL the site emits is built from â canonicals,
  * hreflang alternates, sitemap entries, OG tags and JSON-LD `@id`s.
  *
  * It lives on its own, and everything else imports it, because the value had
@@ -8,8 +8,15 @@
  * pointing at a host that is not the site.
  */
 
-/** The domain the site is actually served from. */
-const PRODUCTION_ORIGIN = "https://sv-marko.hr";
+/**
+ * The domain the site is actually served from.
+ *
+ * This is the punycode (A-label) form of `župa-sv-marka-ev-split-neslanovac.hr`,
+ * and it is written that way on purpose: `new URL()` normalises a Unicode
+ * hostname to punycode regardless, so holding the Unicode form here would only
+ * make this constant disagree with every URL built from it.
+ */
+const PRODUCTION_ORIGIN = "https://xn--upa-sv-marka-ev-split-neslanovac-r3g.hr";
 
 /** Hosts nothing outside the machine serving them can reach. */
 function isLocalHost(hostname: string): boolean {
@@ -58,7 +65,7 @@ function resolveSiteOrigin(): string {
    * `*.vercel.app` included.
    *
    * That last part is the whole point of this branch. `PRODUCTION_ORIGIN` is
-   * only the right answer once the domain it names actually resolves — before
+   * only the right answer once the domain it names actually resolves â before
    * then, forcing it makes the deploy emit canonicals, `og:url` and `og:image`
    * URLs pointing at a host that does not exist, and every share preview comes
    * up blank because the scraper cannot fetch the picture. Setting
@@ -76,7 +83,7 @@ function resolveSiteOrigin(): string {
   /*
    * Preview deploys point their canonicals at production instead of at
    * themselves, so they never compete with the real site for the same content
-   * — their hostname changes with every build, and `next.config.ts` sends them
+   * â their hostname changes with every build, and `next.config.ts` sends them
    * `X-Robots-Tag: noindex` besides.
    */
   if (process.env.VERCEL_ENV) {
