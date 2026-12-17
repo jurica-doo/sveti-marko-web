@@ -94,7 +94,7 @@
     "breadcrumbTitle": "Chi siamo",
     "mapEyebrow": "Territorio parrocchiale",
     "mapTitle": "Le vie della nostra parrocchia",
-    "mapIntro": "Le vie segnate sulla mappa appartengono alla parrocchia di San Marco. Passa il cursore o tocca una via nell'elenco per evidenziarla.",
+    "mapIntro": "Le vie segnate sulla mappa appartengono alla parrocchia di San Marco. Tocca una via sulla mappa o nell'elenco per vederne il nome; puoi anche ingrandire e spostare la mappa.",
     "mapChurch": "Chiesa di San Marco",
     "mapAriaLabel": "Mappa della parrocchia di San Marco con le vie evidenziate",
     "mapAttribution": "Dati mappa © contributori di OpenStreetMap",
@@ -145,7 +145,11 @@
         "name": "Zagorski put",
         "range": "pari e dispari dal 4 al 22"
       }
-    ]
+    ],
+    "mapZoomIn": "Ingrandisci",
+    "mapZoomOut": "Riduci",
+    "mapZoomReset": "Ripristina vista",
+    "mapHint": "Trascina per spostare · tocca una via per il nome"
   },
   "contactPage": {
     "breadcrumbTitle": "Contatti",

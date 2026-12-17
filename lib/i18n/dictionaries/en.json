@@ -94,7 +94,7 @@
     "breadcrumbTitle": "About",
     "mapEyebrow": "Parish area",
     "mapTitle": "The streets of our parish",
-    "mapIntro": "The streets marked on the map belong to St. Mark's parish. Hover or tap a street in the list to highlight it.",
+    "mapIntro": "The streets marked on the map belong to St. Mark's parish. Tap a street on the map or in the list to see its name — you can zoom and move the map too.",
     "mapChurch": "St. Mark's Church",
     "mapAriaLabel": "Map of St. Mark's parish with its streets highlighted",
     "mapAttribution": "Map data © OpenStreetMap contributors",
@@ -145,7 +145,11 @@
         "name": "Zagorski put",
         "range": "odd and even from 4 to 22"
       }
-    ]
+    ],
+    "mapZoomIn": "Zoom in",
+    "mapZoomOut": "Zoom out",
+    "mapZoomReset": "Reset view",
+    "mapHint": "Drag to pan · tap a street to see its name"
   },
   "contactPage": {
     "breadcrumbTitle": "Contact",

@@ -94,7 +94,7 @@
     "breadcrumbTitle": "O nama",
     "mapEyebrow": "Područje župe",
     "mapTitle": "Ulice naše župe",
-    "mapIntro": "Župi sv. Marka pripadaju ulice označene na karti. Zadržite pokazivač ili dodirnite ulicu na popisu da je istaknete.",
+    "mapIntro": "Župi sv. Marka pripadaju ulice označene na karti. Dodirnite ulicu na karti ili na popisu da vidite njezin naziv, a kartu možete povećati i pomicati.",
     "mapChurch": "Crkva sv. Marka",
     "mapAriaLabel": "Karta područja Župe sv. Marka s označenim ulicama",
     "mapAttribution": "Podaci karte © OpenStreetMap suradnici",
@@ -145,7 +145,11 @@
         "name": "Zagorski put",
         "range": "parni i neparni od 4 do 22"
       }
-    ]
+    ],
+    "mapZoomIn": "Povećaj",
+    "mapZoomOut": "Smanji",
+    "mapZoomReset": "Vrati prikaz",
+    "mapHint": "Povucite za pomicanje · dodirnite ulicu za naziv"
   },
   "contactPage": {
     "breadcrumbTitle": "Kontakt",

@@ -94,7 +94,7 @@
     "breadcrumbTitle": "O nas",
     "mapEyebrow": "Teren parafii",
     "mapTitle": "Ulice naszej parafii",
-    "mapIntro": "Do parafii św. Marka należą ulice zaznaczone na mapie. Najedź kursorem lub dotknij ulicy na liście, aby ją wyróżnić.",
+    "mapIntro": "Do parafii św. Marka należą ulice zaznaczone na mapie. Dotknij ulicy na mapie lub na liście, aby zobaczyć jej nazwę — mapę można też powiększać i przesuwać.",
     "mapChurch": "Kościół św. Marka",
     "mapAriaLabel": "Mapa parafii św. Marka z zaznaczonymi ulicami",
     "mapAttribution": "Dane mapy © współtwórcy OpenStreetMap",
@@ -145,7 +145,11 @@
         "name": "Zagorski put",
         "range": "parzyste i nieparzyste od 4 do 22"
       }
-    ]
+    ],
+    "mapZoomIn": "Powiększ",
+    "mapZoomOut": "Pomniejsz",
+    "mapZoomReset": "Przywróć widok",
+    "mapHint": "Przeciągnij, aby przesunąć · dotknij ulicy, aby zobaczyć nazwę"
   },
   "contactPage": {
     "breadcrumbTitle": "Kontakt",
