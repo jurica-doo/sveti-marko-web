@@ -18,7 +18,13 @@ import {
 } from "@/lib/seo";
 import { ACTIVITY_GROUPS } from "@/lib/types";
 
-export const revalidate = 60;
+/*
+ * One hour, not one minute. The CMS refreshes this page the moment the office
+ * saves anything (`app/api/revalidate/route.ts`), so this window is only the
+ * backstop for a webhook that never arrived. The lowest `revalidate` across a
+ * route wins, so leaving 60 here would undo the whole arrangement.
+ */
+export const revalidate = 3600;
 
 /** Anchor for the masses/confessions block — the footer links straight to it. */
 const LITURGY_ANCHOR = "liturgija";

@@ -18,8 +18,52 @@ const CMS_URL = process.env.NEXT_PUBLIC_CMS_URL || "http://localhost:3001";
 /** Generous for a cold serverless CMS; short enough that a dead one is noticed. */
 const CMS_TIMEOUT_MS = 10_000;
 
-/** Default ISR window for every CMS read. */
-const REVALIDATE = 60;
+/**
+ * Fallback ISR window for every CMS read: one hour.
+ *
+ * Freshness does not depend on this. When the office saves anything, the CMS
+ * calls `POST /api/revalidate/` (see `app/api/revalidate/route.ts`) and the
+ * affected pages refresh within seconds. This window exists only so a webhook
+ * that never arrives — the CMS asleep, a network blip, the secret rotated on
+ * one side — cannot leave the site stale indefinitely.
+ *
+ * It used to be 60 seconds on every page, which meant every page in all four
+ * languages re-read the CMS once a minute whether or not anything had changed.
+ * On Vercel's and Supabase's free tiers that is the bulk of the usage, and
+ * almost all of it discovers nothing new. An hour removes about 98% of those
+ * reads while keeping the worst case — a webhook that breaks without anyone
+ * noticing — down to an hour of staleness rather than a day of it.
+ */
+const REVALIDATE = 3_600;
+
+/** Tag carried by every CMS read, so one call can refresh the whole site. */
+export const CMS_TAG = "cms";
+
+/**
+ * Tag for one global or collection, e.g. `cms:news`. The CMS sends exactly
+ * this string, built from the same slug, when that document changes.
+ *
+ * Deliberately not per-locale: a tag covers a slug in all four languages. The
+ * office edits one locale at a time, but a page in another language often
+ * shows the Croatian text through Payload's `fallback: true`, so refreshing
+ * only the edited locale would leave the others showing the old value.
+ */
+export function cmsTag(slug: string): string {
+  return `cms:${slug}`;
+}
+
+/**
+ * Collections that are never fetched on their own but are pulled into other
+ * documents by `depth`. A read with `depth >= 1` resolves image and video
+ * relationships, so replacing a photo has to refresh every page showing it —
+ * not just the collection nobody reads directly.
+ */
+const RELATED_AT_DEPTH = ["media-images", "media-videos"].map(cmsTag);
+
+/** Tags a read earns from its `depth`, on top of its own slug. */
+function depthTags(depth: number): string[] {
+  return depth >= 1 ? RELATED_AT_DEPTH : [];
+}
 
 /**
  * Low-level fetch against the Payload REST API.
@@ -28,12 +72,16 @@ const REVALIDATE = 60;
  */
 async function cmsFetch<T>(
   path: string,
-  { label, revalidate = REVALIDATE }: { label: string; revalidate?: number },
+  {
+    label,
+    revalidate = REVALIDATE,
+    tags = [],
+  }: { label: string; revalidate?: number; tags?: string[] },
 ): Promise<T> {
   const url = `${CMS_URL}${path}`;
 
   const res = await fetch(url, {
-    next: { revalidate },
+    next: { revalidate, tags: [CMS_TAG, ...tags] },
     // A CMS that hangs rather than failing must not hang the page with it.
     // Timed out, the read fails like any other error: a page being refreshed
     // in the background keeps its last good version, so a CMS outage costs
@@ -71,6 +119,7 @@ export async function getGlobal<T>(
     {
       label: `global ${slug}`,
       revalidate,
+      tags: [cmsTag(slug), ...depthTags(depth)],
     },
   );
 }
@@ -87,7 +136,11 @@ export async function getCollection<T>(
 ): Promise<T[]> {
   const data = await cmsFetch<PaginatedDocs<T>>(
     withLocale(`/api/${slug}?limit=${limit}&depth=${depth}`, locale),
-    { label: `collection ${slug}`, revalidate },
+    {
+      label: `collection ${slug}`,
+      revalidate,
+      tags: [cmsTag(slug), ...depthTags(depth)],
+    },
   );
   return data.docs ?? [];
 }
@@ -140,7 +193,7 @@ export async function getNews(
       `/api/news?limit=${limit}&depth=2&sort=-publishedAt&where[_status][equals]=published`,
       locale,
     ),
-    { label: "news" },
+    { label: "news", tags: [cmsTag("news"), cmsTag("news-categories"), ...depthTags(2)] },
   );
   return data.docs ?? [];
 }
@@ -170,7 +223,7 @@ export async function getNewsPaginated(
 ): Promise<PaginatedDocs<NewsType>> {
   return cmsFetch<PaginatedDocs<NewsType>>(
     newsPagePath(locale, { page, limit }).replace(CMS_URL, ""),
-    { label: "news page" },
+    { label: "news page", tags: [cmsTag("news"), cmsTag("news-categories"), ...depthTags(2)] },
   );
 }
 
@@ -185,7 +238,7 @@ export async function getNewsBySlug(
       )}&where[_status][equals]=published&depth=2&limit=1`,
       locale,
     ),
-    { label: "news by slug" },
+    { label: "news by slug", tags: [cmsTag("news"), cmsTag("news-categories"), ...depthTags(2)] },
   );
   return data.docs?.[0] ?? null;
 }
