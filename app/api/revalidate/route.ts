@@ -15,9 +15,10 @@ import { CMS_TAG, cmsTag } from "@/lib/api";
  *
  * Now the CMS tells the site instead. A Payload hook on every global and
  * collection (`sveti-marko-cms/src/hooks/revalidate.ts`) posts the slug that
- * changed; this route marks the matching cache tag stale and the affected
- * pages rebuild on the next visit. The fallback ISR window in `lib/api.ts` is
- * a day, so a webhook that never arrives costs freshness for hours rather
+ * changed; this route expires the matching cache tag and the affected pages
+ * rebuild on the next visit, which waits for the fresh render rather than
+ * being handed the old one. The fallback ISR window in `lib/api.ts` is an
+ * hour, so a webhook that never arrives costs freshness for an hour rather
  * than forever.
  *
  * Authentication
@@ -117,12 +118,24 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "no known slugs" }, { status: 400 });
   }
 
-  // "max" is the recommended profile: the tag is marked stale and the next
-  // visitor is served the old page while the new one renders behind them, so
-  // nobody waits for the CMS. Without it the next request blocks on a cold
-  // render, which is exactly the latency the office would notice first.
+  // `{ expire: 0 }` rather than the "max" profile: stale content is never
+  // served, so the very first visit after a save shows the new text.
+  //
+  // "max" is Next's recommendation and is gentler — the next visitor gets the
+  // old page instantly while the new one renders behind them. It was the first
+  // choice here and it works, but it reads as a bug to the person who just
+  // pressed Save: they open the site, see the old wording, and have to refresh.
+  // On a parish site that person is nearly always the office checking its own
+  // edit, so the cost falls on almost exactly the people who want freshness.
+  //
+  // The price is that the first request after a save waits for a render
+  // instead of being served instantly. That is one slow page load, on a site
+  // whose pages are otherwise static.
+  //
+  // `updateTag` would be the idiomatic read-your-own-writes call, but it is
+  // Server-Actions-only and explicitly unavailable in a Route Handler.
   for (const slug of accepted) {
-    revalidateTag(cmsTag(slug), "max");
+    revalidateTag(cmsTag(slug), { expire: 0 });
   }
 
   console.log(`Revalidated: ${accepted.join(", ")}`);
@@ -154,7 +167,7 @@ export async function PUT(request: Request): Promise<Response> {
     return Response.json({ error: "bad signature" }, { status: 401 });
   }
 
-  revalidateTag(CMS_TAG, "max");
+  revalidateTag(CMS_TAG, { expire: 0 });
   console.log("Revalidated: everything");
   return Response.json({ revalidated: "all", at: Date.now() });
 }
