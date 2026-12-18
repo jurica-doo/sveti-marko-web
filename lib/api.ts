@@ -66,9 +66,64 @@ function depthTags(depth: number): string[] {
 }
 
 /**
+ * Statuses worth trying again. All of them mean "busy or briefly broken",
+ * never "this does not exist": a 404 is an answer, and repeating it only
+ * wastes the budget below.
+ */
+const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+/**
+ * How long all attempts together may take. A page that has never been
+ * generated makes a visitor wait for this, so it is a budget rather than a
+ * count: three attempts that each hang for ten seconds would be far worse
+ * than the failure it is trying to survive.
+ */
+const RETRY_BUDGET_MS = 20_000;
+
+/** Pauses between attempts, before jitter. */
+const RETRY_BACKOFF_MS = [400, 1_200, 3_000];
+
+/**
+ * A ceiling on attempts, as well as on time.
+ *
+ * The budget alone allows about nine tries against a CMS that refuses quickly,
+ * and a production build renders roughly a hundred pages at once — nine
+ * hundred requests aimed at something already struggling. Five attempts cover
+ * some eight seconds of trouble, which is the shape of the pooler burst this
+ * exists for, without turning a bad minute into a worse one.
+ */
+const MAX_ATTEMPTS = 5;
+
+/**
+ * Backoff with ±25% jitter.
+ *
+ * The jitter matters more than the delay here. A production build renders
+ * about a hundred pages at once, so without it every one of them would come
+ * back at the same instant and recreate the pile-up they are backing off from.
+ */
+function backoffWithJitter(attempt: number): number {
+  const base = RETRY_BACKOFF_MS[Math.min(attempt, RETRY_BACKOFF_MS.length - 1)];
+  return Math.round(base * (0.75 + Math.random() * 0.5));
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
  * Low-level fetch against the Payload REST API.
  * Every exported getter below goes through this so caching, error logging and
  * the base URL stay identical across the app.
+ *
+ * Why this retries
+ * ----------------
+ * On 18 Dec 2026 a deploy failed on a single page with a content fetch that
+ * did not come back. Nothing was wrong with the CMS or the database: Supabase's
+ * pooler had briefly run out of client slots because two deploys overlapped,
+ * and one unlucky request was enough to fail the whole build. One page out of
+ * a hundred should not do that.
+ *
+ * So a request that fails in a way that might come right is tried again, within
+ * a fixed time budget. A request that fails for a reason repeating cannot fix —
+ * a 404, a malformed path — still fails on the first attempt.
  */
 async function cmsFetch<T>(
   path: string,
@@ -79,22 +134,50 @@ async function cmsFetch<T>(
   }: { label: string; revalidate?: number; tags?: string[] },
 ): Promise<T> {
   const url = `${CMS_URL}${path}`;
+  const deadline = Date.now() + RETRY_BUDGET_MS;
 
-  const res = await fetch(url, {
-    next: { revalidate, tags: [CMS_TAG, ...tags] },
-    // A CMS that hangs rather than failing must not hang the page with it.
-    // Timed out, the read fails like any other error: a page being refreshed
-    // in the background keeps its last good version, so a CMS outage costs
-    // freshness rather than the site.
-    signal: AbortSignal.timeout(CMS_TIMEOUT_MS),
-  });
+  for (let attempt = 0; ; attempt++) {
+    let retryable: string | null = null;
 
-  if (!res.ok) {
-    console.error(`${label} failed:`, res.status, res.statusText);
-    throw new Error(`Failed to fetch ${label}`);
+    try {
+      const res = await fetch(url, {
+        next: { revalidate, tags: [CMS_TAG, ...tags] },
+        // A CMS that hangs rather than failing must not hang the page with it.
+        // Timed out, the read fails like any other error: a page being
+        // refreshed in the background keeps its last good version, so a CMS
+        // outage costs freshness rather than the site.
+        signal: AbortSignal.timeout(CMS_TIMEOUT_MS),
+      });
+
+      if (res.ok) return (await res.json()) as T;
+
+      if (!RETRYABLE_STATUS.has(res.status)) {
+        console.error(`${label} failed:`, res.status, res.statusText);
+        throw new Error(`Failed to fetch ${label}`);
+      }
+      retryable = `HTTP ${res.status}`;
+    } catch (error) {
+      // The throw above is ours and must not be swallowed by this catch.
+      if (error instanceof Error && error.message.startsWith("Failed to fetch ")) {
+        throw error;
+      }
+      // Anything else here is the network: a timeout, a refused or reset
+      // connection, DNS. All worth another try.
+      retryable = error instanceof Error ? error.name : "network error";
+    }
+
+    const wait = backoffWithJitter(attempt);
+    const spent = attempt + 1 >= MAX_ATTEMPTS;
+    if (spent || Date.now() + wait >= deadline) {
+      console.error(
+        `${label} failed: ${retryable}, ${spent ? "out of attempts" : "out of retry budget"}`,
+      );
+      throw new Error(`Failed to fetch ${label}`);
+    }
+
+    console.warn(`${label}: ${retryable}, retrying in ${wait}ms`);
+    await sleep(wait);
   }
-
-  return (await res.json()) as T;
 }
 
 /**
