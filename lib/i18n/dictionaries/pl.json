@@ -165,8 +165,7 @@
     "scheduleCardTitle": "Porządek Mszy i życie parafii",
     "scheduleCardText": "Msze święte, spowiedź, katecheza, próby chórów i spotkania wspólnot parafialnych — wszystko w jednym miejscu.",
     "scheduleCardLink": "Zobacz harmonogram",
-    "mapNotice": "Mapa ładuje się z Map Google dopiero, gdy zdecydujesz się ją wyświetlić; Google otrzymuje wtedy Twój adres IP.",
-    "mapShow": "Pokaż mapę"
+    "mapNotice": "Mapę dostarcza Google Maps; przy jej ładowaniu Google otrzymuje Twój adres IP i może zapisać własne pliki cookie."
   },
   "schedulePlaque": {
     "confessionsFallback": "Spowiedź",

@@ -23,8 +23,9 @@ import { animateScrollTo } from "@/lib/scroll";
  *
  * Deliberately not a tile map: the geometry is baked into
  * `lib/parish-map-data.ts` (see `scripts/build-parish-map.py`), so the map
- * makes no third-party request, needs no consent gate like the Google map on
- * the contact page, and costs nothing but a few KB of path data.
+ * makes no third-party request — unlike the Google map on the contact page,
+ * nothing here reaches another company's servers — and costs nothing but a few
+ * KB of path data.
  *
  * On first view it draws itself — the boundary traces round, the streets
  * follow one after another, then the church pin drops in. A street lights up

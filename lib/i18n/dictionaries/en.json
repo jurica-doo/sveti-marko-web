@@ -165,8 +165,7 @@
     "scheduleCardTitle": "Mass times and activities",
     "scheduleCardText": "Holy Mass, confession, catechesis, choir rehearsals and parish group meetings — all in one place.",
     "scheduleCardLink": "See the schedule",
-    "mapNotice": "The map is loaded from Google Maps only when you choose to show it; Google then receives your IP address.",
-    "mapShow": "Show map"
+    "mapNotice": "The map is served by Google Maps; loading it gives Google your IP address and may set its own cookies."
   },
   "schedulePlaque": {
     "confessionsFallback": "Confession",

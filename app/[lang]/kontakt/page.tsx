@@ -180,11 +180,8 @@ export default async function ContactPage({
                 <MapEmbed
                   src={mapEmbedUrl}
                   title={dict.contactPage.mapTitle}
-                  labels={{
-                    notice: dict.contactPage.mapNotice,
-                    show: dict.contactPage.mapShow,
-                    privacy: dict.privacy.linkLabel,
-                  }}
+                  notice={dict.contactPage.mapNotice}
+                  privacyLabel={dict.privacy.linkLabel}
                 />
 
                 {mapDirectionsUrl ? (

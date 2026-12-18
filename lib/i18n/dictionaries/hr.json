@@ -165,8 +165,7 @@
     "scheduleCardTitle": "Raspored misa i aktivnosti",
     "scheduleCardText": "Svete mise, ispovijed, vjeronauk, probe zborova i susreti župnih zajednica — sve na jednom mjestu.",
     "scheduleCardLink": "Pogledaj raspored",
-    "mapNotice": "Karta se učitava s usluge Google Maps tek kad je odaberete prikazati; tada Google prima vašu IP adresu.",
-    "mapShow": "Prikaži kartu"
+    "mapNotice": "Kartu prikazuje Google Maps; pri učitavanju karte Google prima vašu IP adresu i može postaviti vlastite kolačiće."
   },
   "schedulePlaque": {
     "confessionsFallback": "Ispovijed",

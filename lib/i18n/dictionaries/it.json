@@ -165,8 +165,7 @@
     "scheduleCardTitle": "Orari delle Messe e attività",
     "scheduleCardText": "Sante Messe, confessioni, catechesi, prove dei cori e incontri dei gruppi parrocchiali — tutto in un unico posto.",
     "scheduleCardLink": "Vedi gli orari",
-    "mapNotice": "La mappa viene caricata da Google Maps solo quando scegliete di visualizzarla; Google riceve allora il vostro indirizzo IP.",
-    "mapShow": "Mostra la mappa"
+    "mapNotice": "La mappa è fornita da Google Maps; caricandola, Google riceve il vostro indirizzo IP e può impostare propri cookie."
   },
   "schedulePlaque": {
     "confessionsFallback": "Confessioni",
