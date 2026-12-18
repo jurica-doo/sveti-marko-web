@@ -11,6 +11,11 @@
  *
  * Everything the visitor typed goes through `esc()` — they control the name
  * and the message, and none of it may become markup in the parish inbox.
+ *
+ * Both e-mails can be marked as a test (`isTest`): TEST in the subject line and
+ * a red band across the top. The live site never sets it; a send from a
+ * developer's machine or a preview deployment does. The office must never have
+ * to guess whether an enquiry came from a real visitor.
  */
 
 export const LOGO_CID = "logo";
@@ -59,6 +64,28 @@ function telHref(phone: string): string {
   const digits = phone.replace(/[^\d+]/g, "");
   return digits.startsWith("+") ? digits : `+385${digits.replace(/^0/, "")}`;
 }
+
+/** Said once in the subject line and again in the plain-text part. */
+export const TEST_SUBJECT_TAG = "[TEST]";
+
+/**
+ * A red band above everything else, so the office sees it before reading a
+ * word. First row of the card, above the logo.
+ */
+function testBanner(): string {
+  return `<tr><td align="center" style="padding:14px 24px;background:#8c1d18;font-family:${SANS};font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#ffffff;line-height:18px;">
+TEST &middot; probna poruka &middot; nije upit vjernika
+</td></tr>`;
+}
+
+/** The same warning for clients that show only the plain-text part. */
+const TEST_TEXT_BANNER = [
+  `*** TEST ***`,
+  `Ovo je probna poruka poslana tijekom izrade ili provjere stranice.`,
+  `Nije ju poslao vjernik i ne treba na nju odgovarati.`,
+  `*** TEST ***`,
+  ``,
+].join("\n");
 
 function shell({ preheader, body, footer }: { preheader: string; body: string; footer: string }) {
   return `<!doctype html>
@@ -127,6 +154,7 @@ export function officeEmail({
   sentAt,
   parish,
   confirmsToSender,
+  isTest,
 }: {
   name: string;
   email: string;
@@ -136,18 +164,24 @@ export function officeEmail({
   parish: ParishDetails;
   /** Whether the visitor is sent an automatic confirmation — said in the footer. */
   confirmsToSender: boolean;
+  /** True for anything but the live site: marks the message plainly as a test. */
+  isTest: boolean;
 }) {
   const row = (label: string, value: string) => `<tr>
 <td valign="top" style="padding:10px 0;border-bottom:1px solid ${C.line};font-family:${SANS};font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:${C.muted};width:120px;">${esc(label)}</td>
 <td valign="top" style="padding:10px 0;border-bottom:1px solid ${C.line};font-family:${SANS};font-size:15px;color:${C.ink};">${value}</td>
 </tr>`;
 
-  const body = `${header(parish, "Upit s web stranice")}
+  const body = `${isTest ? testBanner() : ""}${header(parish, isTest ? "TEST — upit s web stranice" : "Upit s web stranice")}
 <tr><td align="center" style="padding:20px 32px 4px;font-family:${SERIF};font-size:26px;line-height:34px;color:${C.ink};">
-Nova poruka
+${isTest ? "Probna poruka" : "Nova poruka"}
 </td></tr>
 <tr><td align="center" style="padding:0 32px 28px;font-family:${SANS};font-size:14px;line-height:22px;color:${C.body};">
-Netko je ispunio kontakt obrazac na mrežnoj stranici župe.
+${
+    isTest
+      ? "Ovo je <strong>probna poruka</strong> poslana tijekom izrade ili provjere stranice. Nije ju poslao vjernik i ne treba na nju odgovarati."
+      : "Netko je ispunio kontakt obrazac na mrežnoj stranici župe."
+  }
 </td></tr>
 <tr><td style="padding:0 32px 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.line};">
@@ -168,13 +202,14 @@ ${quote("Poruka", message)}
 </td></tr>`;
 
   const html = shell({
-    preheader: `Upit s web stranice — ${name}`,
+    preheader: `${isTest ? "TEST — " : ""}Upit s web stranice — ${name}`,
     body,
-    footer: `Poslano putem kontakt obrasca na <a href="${esc(parish.website)}" style="color:${C.muted};">${esc(parish.website.replace(/^https?:\/\//, ""))}</a>.${confirmsToSender ? "<br>Pošiljatelju je automatski poslana potvrda primitka." : ""}`,
+    footer: `${isTest ? "<strong>Probna poruka — nije upit vjernika.</strong><br>" : ""}Poslano putem kontakt obrasca na <a href="${esc(parish.website)}" style="color:${C.muted};">${esc(parish.website.replace(/^https?:\/\//, ""))}</a>.${confirmsToSender ? "<br>Pošiljatelju je automatski poslana potvrda primitka." : ""}`,
   });
 
   const text = [
-    `UPIT S WEB STRANICE`,
+    ...(isTest ? [TEST_TEXT_BANNER] : []),
+    `${isTest ? "TEST — " : ""}UPIT S WEB STRANICE`,
     ``,
     `Ime: ${name}`,
     `E-mail: ${email}`,
@@ -186,6 +221,7 @@ ${quote("Poruka", message)}
     ``,
     `—`,
     `Poslano putem kontakt obrasca na mrežnoj stranici župe. Odgovorom na ovaj e-mail pišete izravno pošiljatelju.`,
+    ...(isTest ? [``, `*** TEST — probna poruka, nije upit vjernika. ***`] : []),
   ].join("\n");
 
   return { html, text };
@@ -208,11 +244,14 @@ export function confirmationEmail({
   message,
   copy,
   parish,
+  isTest,
 }: {
   name: string;
   message: string;
   copy: ConfirmationCopy;
   parish: ParishDetails;
+  /** True for anything but the live site: marks the message plainly as a test. */
+  isTest: boolean;
 }) {
   const greeting = copy.confirmGreeting.replace("{name}", name);
   const address = `${parish.street}, ${parish.postalCode} ${parish.city}`;
@@ -223,7 +262,7 @@ export function confirmationEmail({
 <td valign="top" style="padding:6px 0;font-family:${SANS};font-size:14px;line-height:20px;color:${C.ink};">${html}</td>
 </tr>`;
 
-  const body = `${header(parish, copy.confirmSubject)}
+  const body = `${isTest ? testBanner() : ""}${header(parish, copy.confirmSubject)}
 <tr><td style="padding:28px 32px 0;font-family:${SERIF};font-size:22px;line-height:30px;color:${C.ink};">
 ${esc(greeting)}
 </td></tr>
@@ -259,12 +298,13 @@ ${contactRow("&#10022;", `<a href="${esc(parish.website)}" style="color:${C.sea}
 </td></tr>`;
 
   const html = shell({
-    preheader: copy.confirmSubject,
+    preheader: `${isTest ? "TEST — " : ""}${copy.confirmSubject}`,
     body,
-    footer: `${esc(copy.confirmNoReply)}<br><br>${esc(parish.name)} · ${esc(address)}`,
+    footer: `${isTest ? "<strong>TEST</strong><br>" : ""}${esc(copy.confirmNoReply)}<br><br>${esc(parish.name)} · ${esc(address)}`,
   });
 
   const text = [
+    ...(isTest ? [TEST_TEXT_BANNER] : []),
     greeting,
     ``,
     copy.confirmBody,

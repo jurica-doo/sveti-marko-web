@@ -1,7 +1,15 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { buttonClasses } from "@/components/ui/Button";
 import { Reveal } from "@/components/ui/Reveal";
@@ -107,6 +115,38 @@ export function ContactForm({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const c = dict.contact;
 
+  /*
+   * The anti-spam token (see `lib/contact-guard`). Held in a ref rather than
+   * state because nothing on screen depends on it — re-rendering the form
+   * every time it arrives or refreshes would be pure churn.
+   *
+   * Fetched as soon as the form mounts, which also starts the clock the server
+   * checks: a message posted within a few seconds of the page becoming
+   * interactive is treated as a script, and no person fills in three fields
+   * that fast.
+   */
+  const token = useRef<string | null>(null);
+
+  const fetchToken = useCallback(async () => {
+    try {
+      const res = await fetch("/api/contact/token", {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(10_000),
+      });
+      const body = await res.json().catch(() => null);
+      token.current = typeof body?.token === "string" ? body.token : null;
+    } catch {
+      // Left null: the submit still goes out, the server answers that the
+      // form needs a fresh token, and the retry below picks one up. A failed
+      // fetch here must never be the reason someone cannot write to the parish.
+      token.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchToken();
+  }, [fetchToken]);
+
   function selectChannel(next: Channel) {
     setChannel(next);
     setStatus("idle");
@@ -184,10 +224,13 @@ export function ContactForm({
     setStatus("sending");
     setError(null);
 
-    try {
-      const res = await fetch("/api/contact", {
+    const send = () =>
+      fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Carries the quota cookie, which is how the server knows how many
+        // messages this browser has already sent today.
+        credentials: "same-origin",
         // A provider that never answers must not leave the button spinning
         // forever: after this the visitor gets the error, with their text kept.
         signal: AbortSignal.timeout(15_000),
@@ -197,10 +240,30 @@ export function ContactForm({
           message,
           locale: dict.locale,
           website: String(data.get("website") ?? ""),
+          token: token.current,
         }),
       });
 
-      const body = await res.json().catch(() => null);
+    try {
+      let res = await send();
+      let body = await res.json().catch(() => null);
+
+      /*
+       * A token that is stale, missing or already used is answered with
+       * `code: "token"`. That is a page left open or a first load that raced
+       * the token fetch — not a refusal — so fetch a fresh one and try once
+       * more, silently. Only if the second attempt also comes back that way
+       * does the visitor see anything, and then it is the message asking them
+       * to press Send again, by which point the server's few-second wait has
+       * long since elapsed.
+       */
+      if (!res.ok && body?.code === "token") {
+        await fetchToken();
+        if (token.current) {
+          res = await send();
+          body = await res.json().catch(() => null);
+        }
+      }
 
       // "Sent" only when the server says Resend accepted the office e-mail —
       // not merely on a 2xx, which a proxy or captive portal can also return.
@@ -211,6 +274,10 @@ export function ContactForm({
         setError(typeof body?.error === "string" ? body.error : c.errorGeneric);
         return;
       }
+
+      // The token is spent now. Fetch the next one straight away so a second
+      // message in the same visit does not pay for the retry round trip.
+      void fetchToken();
 
       setStatus("sent");
       form.reset();

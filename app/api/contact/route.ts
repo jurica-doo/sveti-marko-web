@@ -4,12 +4,24 @@ import { getContactPage } from "@/lib/api";
 import { EMAIL_LOGO_BASE64 } from "@/lib/email/logo";
 import {
   LOGO_CID,
+  TEST_SUBJECT_TAG,
   confirmationEmail,
   officeEmail,
   type ParishDetails,
 } from "@/lib/email/contact-templates";
 import { hasLocale, type Locale } from "@/lib/i18n/config";
 import { getDictionary } from "@/lib/i18n/dictionaries";
+import {
+  COOLDOWN_MS,
+  DAILY_LIMIT,
+  guardEnabled,
+  isSameOrigin,
+  nextQuota,
+  quotaCookie,
+  readQuota,
+  today,
+  verifyToken,
+} from "@/lib/contact-guard";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { FALLBACK_SETTINGS } from "@/lib/site";
 import { SITE_ORIGIN } from "@/lib/site-url";
@@ -52,11 +64,48 @@ import { SITE_ORIGIN } from "@/lib/site-url";
  *      message did reach the office. Skipped while `RESEND_NOREPLY_FROM` is
  *      unset: Resend can only send to arbitrary addresses from a verified
  *      domain, which the parish does not have yet.
+ *
+ * A send from a developer's machine or a Vercel preview marks both e-mails as
+ * a test — see `isTestSend()` below. The live site never does: the office must
+ * be able to tell at a glance that a message came from testing rather than
+ * from a visitor, and never the other way round.
  */
+
+/**
+ * Whether this send is a test rather than a real enquiry.
+ *
+ * A message from the live site is NEVER marked as a test — a parishioner's
+ * enquiry must always reach the office looking like exactly that. Only two
+ * things are marked: a send from a developer's machine (no Vercel deployment
+ * around it at all), and a send from a Vercel preview deployment.
+ *
+ * On Vercel, `VERCEL === "1"` is set on every deployment and `VERCEL_ENV` is
+ * one of production / preview / development. If `VERCEL_ENV` is missing — the
+ * project's "Automatically expose System Environment Variables" setting being
+ * turned off, say — this deliberately reads `false`: a deployed site is treated
+ * as the real thing unless it positively says otherwise.
+ */
+function isTestSend(): boolean {
+  // Not a Vercel deployment at all: a developer's machine.
+  if (process.env.VERCEL !== "1") return true;
+  const env = process.env.VERCEL_ENV;
+  // Deployed, but Vercel is not telling us which environment: assume the real
+  // site, so no genuine enquiry can ever arrive wearing a TEST label.
+  if (!env) return false;
+  return env !== "production";
+}
 
 const MAX_BODY_BYTES = 16 * 1024;
 const LIMITS = { name: 120, email: 254, message: 5000 } as const;
 const RATE = { limit: 5, windowMs: 10 * 60 * 1000 } as const;
+/**
+ * A second, slower ceiling per address. The burst limit above stops a script
+ * in the moment; this stops one grinding away all afternoon. Both live in the
+ * memory of one instance (see `lib/rate-limit`), so they are a brake rather
+ * than a guarantee — the guarantees are the signed token and quota cookie,
+ * which hold across instances.
+ */
+const RATE_DAY = { limit: 25, windowMs: 24 * 60 * 60 * 1000 } as const;
 
 /** Spelled out in Croatian, for the office reading the e-mail. */
 const LOCALE_NAMES = { hr: "hrvatski", en: "engleski", it: "talijanski", pl: "poljski" } as const;
@@ -102,18 +151,88 @@ export async function POST(req: Request) {
     return Response.json({ error: apiContact.requiredFields }, { status: 400 });
   }
 
-  const { allowed, retryAfterSeconds } = rateLimit(`contact:${clientIp(req)}`, RATE);
-  if (!allowed) {
+  // Honeypot first: it costs nothing, and a bot that trips it should not even
+  // consume a slot in the limits below. A field no person can see or reach,
+  // answered with the same success a person gets, so it learns nothing to
+  // adapt to.
+  if (typeof body.website === "string" && body.website.trim() !== "") {
+    return Response.json({ success: true });
+  }
+
+  const ip = clientIp(req);
+
+  const burst = rateLimit(`contact:${ip}`, RATE);
+  if (!burst.allowed) {
     return Response.json(
       { error: apiContact.rateLimited },
-      { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
+      { status: 429, headers: { "Retry-After": String(burst.retryAfterSeconds) } },
     );
   }
 
-  // Honeypot: a field no person can see or reach. A bot that fills every input
-  // gets the same success a person would, so it learns nothing to adapt to.
-  if (typeof body.website === "string" && body.website.trim() !== "") {
-    return Response.json({ success: true });
+  const daily = rateLimit(`contact-day:${ip}`, RATE_DAY);
+  if (!daily.allowed) {
+    return Response.json(
+      { error: apiContact.dailyLimit },
+      { status: 429, headers: { "Retry-After": String(daily.retryAfterSeconds) } },
+    );
+  }
+
+  // The signed token proves this client asked us for a form and then spent a
+  // plausible few seconds on it. Skipped only when no signing key exists, which
+  // `lib/contact-guard` warns about at startup rather than failing silently.
+  let quota = null as ReturnType<typeof readQuota>;
+
+  if (guardEnabled) {
+    const token = verifyToken(body.token);
+
+    if (!token.ok) {
+      if (token.reason === "too-fast") {
+        // Almost certainly a script. A human who somehow trips this gets an
+        // ordinary error and succeeds on a second press, by which time enough
+        // time has passed — self-healing, and it teaches a bot nothing about
+        // what it got wrong.
+        console.warn(`Contact form: submit too fast from ${ip}`);
+        return Response.json({ error: apiContact.genericError }, { status: 400 });
+      }
+
+      // A stale or absent token is a page left open, not an attack. Say so
+      // plainly; the form fetches a fresh one and the visitor presses send
+      // again with their text intact.
+      return Response.json(
+        { error: apiContact.formExpired, code: "token" },
+        { status: 400 },
+      );
+    }
+
+    // One message per token. Within an instance this stops a captured token
+    // being replayed; across instances the quota cookie below still applies.
+    if (!rateLimit(`contact-token:${token.nonce}`, { limit: 1, windowMs: 60 * 60 * 1000 }).allowed) {
+      return Response.json(
+        { error: apiContact.formExpired, code: "token" },
+        { status: 400 },
+      );
+    }
+
+    // The quota cookie: how many this browser has sent today, and when.
+    quota = readQuota(req.headers.get("cookie"));
+
+    if (quota) {
+      const sinceLast = Date.now() - quota.lastAt;
+      if (sinceLast < COOLDOWN_MS) {
+        const wait = Math.ceil((COOLDOWN_MS - sinceLast) / 1000);
+        return Response.json(
+          { error: apiContact.cooldown },
+          { status: 429, headers: { "Retry-After": String(wait) } },
+        );
+      }
+
+      if (quota.day === today() && quota.count >= DAILY_LIMIT) {
+        return Response.json(
+          { error: apiContact.dailyLimit },
+          { status: 429, headers: { "Retry-After": "3600" } },
+        );
+      }
+    }
   }
 
   const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -145,6 +264,7 @@ export async function POST(req: Request) {
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
     const parish = await parishDetails(locale);
+    const isTest = isTestSend();
     const logo = [{ filename: "logo.png", content: EMAIL_LOGO_BASE64, contentId: LOGO_CID }];
 
     const office = officeEmail({
@@ -160,6 +280,7 @@ export async function POST(req: Request) {
       }).format(new Date()),
       parish,
       confirmsToSender: Boolean(process.env.RESEND_NOREPLY_FROM),
+      isTest,
     });
 
     // Resend reports a rejected send (bad key, unverified sender, …) in the
@@ -172,7 +293,7 @@ export async function POST(req: Request) {
       // that goes in Reply-To, so the office simply presses Reply.
       from: process.env.RESEND_FROM || "Web stranica župe <onboarding@resend.dev>",
       to: process.env.RESEND_EMAIL,
-      subject: `UPIT S WEB STRANICE — ${subjectName}`,
+      subject: `${isTest ? `${TEST_SUBJECT_TAG} ` : ""}UPIT S WEB STRANICE — ${subjectName}`,
       replyTo: email,
       html: office.html,
       text: office.text,
@@ -186,12 +307,12 @@ export async function POST(req: Request) {
     }
 
     if (process.env.RESEND_NOREPLY_FROM) {
-      const confirmation = confirmationEmail({ name, message, copy: apiContact, parish });
+      const confirmation = confirmationEmail({ name, message, copy: apiContact, parish, isTest });
       const sent = await resend.emails
         .send({
           from: process.env.RESEND_NOREPLY_FROM,
           to: email,
-          subject: `${apiContact.confirmSubject} — ${parish.name}`,
+          subject: `${isTest ? `${TEST_SUBJECT_TAG} ` : ""}${apiContact.confirmSubject} — ${parish.name}`,
           html: confirmation.html,
           text: confirmation.text,
           attachments: logo,
@@ -203,7 +324,14 @@ export async function POST(req: Request) {
       }
     }
 
-    return Response.json({ success: true });
+    // Counted only now, when a message has actually reached the office: a
+    // failed send must not spend the visitor's daily allowance.
+    return Response.json(
+      { success: true },
+      guardEnabled
+        ? { headers: { "Set-Cookie": quotaCookie(nextQuota(quota)) } }
+        : undefined,
+    );
   } catch (error) {
     console.error("Contact form error:", error instanceof Error ? error.message : "unknown");
     return Response.json({ error: apiContact.genericError }, { status: 500 });
@@ -236,12 +364,4 @@ async function parishDetails(locale: Locale): Promise<ParishDetails> {
  * let through — the checks after this one still apply to it — and a malformed
  * one, including the literal `null` from sandboxed frames, is refused.
  */
-function isSameOrigin(req: Request): boolean {
-  const origin = req.headers.get("origin");
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === new URL(req.url).host;
-  } catch {
-    return false;
-  }
-}
+
