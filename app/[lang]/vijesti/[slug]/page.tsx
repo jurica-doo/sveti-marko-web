@@ -13,7 +13,12 @@ import { getDictionary } from "@/lib/i18n/dictionaries";
 import { absoluteMediaUrl, imageUrl } from "@/lib/media";
 import { RichTextRenderer } from "@/lib/richtext";
 import { absoluteUrl, ROUTES } from "@/lib/routes";
-import { buildSeoMetadata, ENTITY_ID, serializeJsonLd } from "@/lib/seo";
+import {
+  buildBreadcrumbJsonLd,
+  buildSeoMetadata,
+  ENTITY_ID,
+  serializeJsonLd,
+} from "@/lib/seo";
 import type { NewsType } from "@/lib/types";
 
 /*
@@ -132,11 +137,35 @@ export default async function NewsDetailPage({
     ...(news.author ? { author: { "@type": "Organization", name: news.author } } : {}),
   };
 
+  /*
+   * The trail the header already draws, said again in a form Google can read.
+   * Every other page emits one; an article is the one place a crumb actually
+   * earns its keep, because it is the page a searcher lands on cold and the
+   * only one whose position in the site is not obvious from its URL alone.
+   *
+   * The article itself is the last item and carries no link, per the trail
+   * above — `buildBreadcrumbJsonLd` still gives it an `item` URL, which is
+   * what Google asks for on the final crumb.
+   */
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(
+    [
+      { name: dict.breadcrumb.home, href: ROUTES.home },
+      { name: dict.news.archiveTitle, href: ROUTES.news },
+      { name: news.title, href: ROUTES.newsDetail(slug) },
+    ],
+    lang,
+  );
+
   return (
     <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
+
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
 
       <article>

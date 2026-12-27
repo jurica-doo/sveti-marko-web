@@ -27,6 +27,10 @@ const GLIDE = { duration: DURATION.move, ease: EASE_PARISH_IN_OUT };
  * first, then everything else. Each tile carries its title and description, so
  * the board doubles as the page's overview.
  *
+ * The row beneath fits itself to how many sections there are, rather than
+ * leaving the gaps a fixed three-column grid used to: two sections sit half
+ * and half, three in thirds, four as two and two. See `columnsForRest`.
+ *
  * Three movements, all on the parish in-out curve:
  *   - the dark fill glides from the old tile to the new one (a shared
  *     `layoutId`), so the choice reads as one thing moving, not two repainting
@@ -40,6 +44,43 @@ const GLIDE = { duration: DURATION.move, ease: EASE_PARISH_IN_OUT };
  * (see `ScheduleAccordion`). Phones use `ScheduleSection` instead; this whole
  * board is hidden below `lg`.
  */
+/**
+ * How many columns the row under the lead tile should have, given how many
+ * tiles have to fit in it.
+ *
+ * The board used to be a fixed three columns whatever it held, so the common
+ * case — liturgy, vjeronauk, župne zajednice — put two tiles in a three-wide
+ * row and left a third of the line empty. The rule instead is: never more than
+ * three across, and prefer a count that divides evenly.
+ *
+ *   1 → 1          2 → 2          3 → 3
+ *   4 → 2 + 2      5 → 3 + 2      6 → 3 + 3
+ *
+ * Four takes two columns rather than three on purpose: 3 + 1 would leave the
+ * last tile alone on its line, and two even rows read better than a full row
+ * and a remainder. Seven is the first count a single uniform grid cannot
+ * divide without stranding one (3 + 3 + 1); it would need per-row spans, and
+ * a schedule board that long is not a page anyone would want anyway.
+ */
+function columnsForRest(count: number): 1 | 2 | 3 {
+  if (count <= 1) return 1;
+  if (count <= 3) return count as 2 | 3;
+  if (count % 3 === 0) return 3;
+  if (count % 2 === 0) return 2;
+  return 3;
+}
+
+/*
+ * Written out rather than interpolated: Tailwind reads the source for class
+ * names, and a `grid-cols-${n}` built at runtime is a class it never sees and
+ * so never generates.
+ */
+const GRID = {
+  1: { track: "grid-cols-1", full: "col-span-1" },
+  2: { track: "grid-cols-2", full: "col-span-2" },
+  3: { track: "grid-cols-3", full: "col-span-3" },
+} as const;
+
 export function ScheduleBoard({ sections }: { sections: BoardSection[] }) {
   const { openId, select } = useScheduleAccordion();
   const panelId = useId();
@@ -48,6 +89,7 @@ export function ScheduleBoard({ sections }: { sections: BoardSection[] }) {
   if (!active) return null;
 
   const [lead, ...rest] = sections;
+  const columns = GRID[columnsForRest(rest.length)];
 
   return (
     // `data-anchors`: on desktop this board is where `#liturgija`, `#vjeronauk`
@@ -56,8 +98,8 @@ export function ScheduleBoard({ sections }: { sections: BoardSection[] }) {
       data-anchors={sections.map((section) => section.id).join(" ")}
       className="shell hidden scroll-mt-18 py-20 lg:block lg:scroll-mt-20"
     >
-      <div className="grid grid-cols-3 gap-4" role="group">
-        <Reveal className="col-span-3">
+      <div className={`grid gap-4 ${columns.track}`} role="group">
+        <Reveal className={columns.full}>
           <Tile
             section={lead}
             selected={active.id === lead.id}
