@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { LOCALES, LOCALE_META, type Locale } from "./i18n/config";
+import { PARISH_MAP } from "./parish-map-data";
 import { getDictionary } from "./i18n/dictionaries";
 import { withLocale } from "./i18n/routes";
 import { IS_INDEXABLE_DEPLOYMENT, SITE_ORIGIN, toAbsoluteUrl } from "./site-url";
@@ -391,6 +392,42 @@ export type SiteJsonLdInput = {
  * someone searching "Church of St Mark Split" reaches the same entity as
  * someone searching "Župa sv. Marka".
  */
+/**
+ * The streets the parish covers, as `areaServed` on the parish Organization.
+ *
+ * Taken from `PARISH_MAP.streets`, the same list the About page map draws, so
+ * the markup and the picture can never disagree: both are generated from the
+ * `WINDOWS` table in `scripts/build-parish-map.py`.
+ *
+ * Deliberately *not* `PARISH_MAP.boundary`, even though a `GeoShape.polygon`
+ * would be the tidier-looking markup. That path is
+ * `buffer_hull(convex_hull(street points), 34)` — a convex hull pushed out by
+ * 34 viewBox units, about 80 m. It exists to draw a soft halo round the map,
+ * and it is neither convex-shaped in reality nor the parish's actual extent:
+ * published as a served area it would claim streets that belong to the
+ * neighbouring parishes. A parish boundary is a canonical, ecclesiastical
+ * thing; stating a wrong one to machines is worse than stating none. The
+ * street list is exact, and it answers the question a visitor actually has —
+ * whether their own street belongs here.
+ *
+ * Each street is given the parish's own locality and country, because a bare
+ * "Sarajevska" names a street in a dozen Croatian towns. The short forms are
+ * the ones local addresses use — the parish's own is "Hercegovačka 157".
+ */
+function buildAreaServed(address: { addressLocality?: string; postalCode?: string }) {
+  return PARISH_MAP.streets.map((street) => ({
+    "@type": "Place",
+    name: street.name,
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: street.name,
+      ...(address.postalCode ? { postalCode: address.postalCode } : {}),
+      ...(address.addressLocality ? { addressLocality: address.addressLocality } : {}),
+      addressCountry: "HR",
+    },
+  }));
+}
+
 export function buildSiteJsonLd(input: SiteJsonLdInput) {
   const {
     locale,
@@ -457,6 +494,7 @@ export function buildSiteJsonLd(input: SiteJsonLdInput) {
     ...(contact?.email ? { email: contact.email } : {}),
     ...(diocese ? { parentOrganization: { "@type": "Organization", name: diocese } } : {}),
     ...(sameAs.length ? { sameAs } : {}),
+    areaServed: buildAreaServed(address),
     location: { "@id": ENTITY_ID.church },
   };
 
