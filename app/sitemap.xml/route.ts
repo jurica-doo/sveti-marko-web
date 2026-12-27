@@ -16,6 +16,20 @@ import path from "node:path";
 
 export const runtime = "nodejs";
 
+/*
+ * Without this the handler takes no `request` and reads no dynamic API, so
+ * Next prerenders it at build time and the XML is frozen at the moment of the
+ * deploy: an article published afterwards never reaches the file, and one
+ * deleted afterwards is advertised to Google long after it 404s. Both had
+ * happened by the time the site was submitted to Search Console.
+ *
+ * An hour, to match the fallback ISR window in `lib/api.ts`. The CMS webhook
+ * (`app/api/revalidate/route.ts`) expires the `news` tag this route's fetches
+ * carry, so a publish still shows up immediately; this is only the floor for
+ * when the webhook does not arrive.
+ */
+export const revalidate = 3600;
+
 export async function GET() {
   // A preview deploy must not hand crawlers a map of itself.
   if (!IS_INDEXABLE_DEPLOYMENT) {
