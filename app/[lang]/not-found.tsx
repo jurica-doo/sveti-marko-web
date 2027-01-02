@@ -19,12 +19,24 @@ async function currentDictionary() {
   return getDictionary(hasLocale(value) ? value : DEFAULT_LOCALE);
 }
 
+/*
+ * No `robots` key here, on purpose.
+ *
+ * Next renders this file behind its error boundary — the markup comes out as
+ * `<html id="__next_error__">` — and injects `<meta name="robots"
+ * content="noindex"/>` into that head itself. `seoRootDefaults` in the layout
+ * above sets no `robots` at all, so there is nothing inherited to override
+ * either: declaring it here only added a second, competing robots tag to the
+ * same page.
+ *
+ * The lost `follow: true` costs nothing. `noindex` on its own still leaves the
+ * links on the page followable — `nofollow` is never implied by it — which is
+ * the only reason the directive was spelled out in the first place.
+ */
 export async function generateMetadata(): Promise<Metadata> {
   const dict = await currentDictionary();
   return {
     title: dict.status.notFound.metaTitle,
-    // A missing page should not be indexed, but the links on it are worth following.
-    robots: { index: false, follow: true },
   };
 }
 

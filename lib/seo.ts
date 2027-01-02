@@ -212,7 +212,20 @@ export function seoRootDefaults(locale: Locale): Metadata {
       siteName,
       locale: LOCALE_META[locale].ogLocale,
       type: "website",
-      url: toAbsoluteSiteUrl(withLocale("/", locale)),
+      /*
+       * Deliberately no `url`.
+       *
+       * Only `not-found` and `error` ever inherit this block; every real page
+       * builds its own metadata through `buildSeoMetadata`, which sets
+       * `openGraph.url` to that page's own address. So a default here is never
+       * the page actually being looked at — it made a 404 at `/kontakt/j/`
+       * claim, to any scraper reading it, that it *was* the locale home page.
+       *
+       * Left out, the tag is simply omitted: Next does not synthesise `og:url`
+       * from the request, and a scraper falls back to the URL it fetched,
+       * which on an error page is the only honest answer. The title,
+       * description and picture above still give it something to unfurl.
+       */
       images,
     },
     twitter: {
